@@ -389,6 +389,11 @@ def _dispatch(args: argparse.Namespace) -> None:
     if args.cmd == "verify-bundle":
         valid = verify_bundle(args.path, args.key, sig_path=args.sig or None)
         print(json.dumps({"valid": valid, "path": args.path}, indent=2))
+        # Callers check the exit code before parsing stdout, so a failed
+        # verification must not report success to the shell (issue #11). The
+        # JSON still goes out: scripts parse it after the status check.
+        if not valid:
+            raise SystemExit(1)
         return
 
     if args.cmd == "taxii-push":
@@ -409,7 +414,10 @@ def _dispatch(args: argparse.Namespace) -> None:
 
     if args.cmd == "verify-evidence":
         store = EvidenceStore(args.evidence)
-        print(json.dumps(store.verify_chain(), indent=2))
+        result = store.verify_chain()
+        print(json.dumps(result, indent=2))
+        if not result["intact"]:
+            raise SystemExit(1)
         return
 
     if args.cmd == "attribute":
@@ -418,7 +426,10 @@ def _dispatch(args: argparse.Namespace) -> None:
 
     if args.cmd == "validate-stix":
         bundle = json.loads(Path(args.path).read_text(encoding="utf-8"))
-        print(json.dumps(validate_stix_bundle(bundle), indent=2))
+        result = validate_stix_bundle(bundle)
+        print(json.dumps(result, indent=2))
+        if not result["valid"]:
+            raise SystemExit(1)
         return
 
     if args.cmd == "export-report":

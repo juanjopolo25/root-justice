@@ -43,19 +43,27 @@ def _record(ip: str = "203.0.113.45", reportable: bool = True) -> EvidenceRecord
     )
 
 
-def _run_cli(argv: list[str]) -> str:
-    """Invoke ``cli.main`` with ``argv`` and return captured stdout."""
+def _run_cli_with_code(argv: list[str]) -> tuple[str, int]:
+    """Invoke ``cli.main`` with ``argv``; return (captured stdout, exit code)."""
     import sys
 
     buf = io.StringIO()
     old = sys.argv
     sys.argv = ["root-justice"] + argv
+    code = 0
     try:
         with contextlib.redirect_stdout(buf):
             cli.main()
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
     finally:
         sys.argv = old
-    return buf.getvalue()
+    return buf.getvalue(), code
+
+
+def _run_cli(argv: list[str]) -> str:
+    """Invoke ``cli.main`` with ``argv`` and return captured stdout."""
+    return _run_cli_with_code(argv)[0]
 
 
 class TestEvidenceRotation(unittest.TestCase):
@@ -157,13 +165,17 @@ class TestCliCommands(unittest.TestCase):
             self.assertEqual(sign_out["algorithm"], "HMAC-SHA256")
             self.assertTrue(Path(str(target) + ".sig.json").exists())
 
-            verify_out = json.loads(_run_cli(["verify-bundle", str(target), "--key", key]))
+            stdout, code = _run_cli_with_code(["verify-bundle", str(target), "--key", key])
+            verify_out = json.loads(stdout)
             self.assertTrue(verify_out["valid"])
+            self.assertEqual(code, 0)
 
-            # Tamper and confirm the CLI reports invalid.
+            # Tamper and confirm the CLI reports invalid and fails the process.
             target.write_text("tampered\n", encoding="utf-8")
-            verify_out = json.loads(_run_cli(["verify-bundle", str(target), "--key", key]))
+            stdout, code = _run_cli_with_code(["verify-bundle", str(target), "--key", key])
+            verify_out = json.loads(stdout)
             self.assertFalse(verify_out["valid"])
+            self.assertEqual(code, 1)
 
     def test_dashboard_renders_html_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
