@@ -92,6 +92,7 @@ def _run_serve(args: argparse.Namespace) -> None:
         alerter=alerter,
         decoy_enabled=not args.no_decoy,
         tarpit_enabled=not args.no_tarpit,
+        statute_notice=args.statute_notice,
     )
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
 
@@ -152,6 +153,8 @@ def main() -> None:
     srv.add_argument("--tls-key", default="", help="PEM private key for HTTPS termination")
     srv.add_argument("--no-decoy", action="store_true", help="Disable decoy responses (on by default in enforce mode)")
     srv.add_argument("--no-tarpit", action="store_true", help="Disable tarpit slow-drip (on by default in enforce mode)")
+    srv.add_argument("--statute-notice", action="store_true",
+                     help="Append the 18 U.S.C. 1030 / IC3 / CISA pointer to the banner (off by default)")
 
     rep = sub.add_parser("export-report", help="Prepare an FBI IC3 / CISA bundle from the evidence ledger")
     rep.add_argument("--evidence", default="./evidence_out/evidence_ledger.jsonl")

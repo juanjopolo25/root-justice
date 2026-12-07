@@ -19,6 +19,9 @@ Everything is offline: an ephemeral loopback ``ThreadingHTTPServer`` is the only
 
 from __future__ import annotations
 
+import argparse
+import inspect
+import sys
 import tempfile
 import threading
 import unittest
@@ -26,7 +29,9 @@ from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
+from artex_antidote import cli
 from artex_antidote import server as server_mod
 from artex_antidote.health import engine_stats, health_payload
 from artex_antidote.server import (
@@ -376,6 +381,74 @@ class TarpitBudgetTests(unittest.TestCase):
                         srv.handler_cls._tarpit_sem.release()
         finally:
             server_mod.tarpit_mod.drip = orig
+
+
+class StatuteNoticeWiringTests(unittest.TestCase):
+    """``--statute-notice`` is opt-in and reaches the engine (issue #12).
+
+    The banner text itself is covered by ``BannerTests``; these pin the two
+    surfaces an operator touches, the ``serve`` subcommand and
+    ``server.serve()``, and that neither turns the notice on by default.
+    """
+
+    @staticmethod
+    def _serve_args(argv: list[str]) -> argparse.Namespace:
+        captured: dict[str, argparse.Namespace] = {}
+
+        def fake_run_serve(args: argparse.Namespace) -> None:
+            captured["args"] = args
+
+        with mock.patch.object(cli, "_run_serve", fake_run_serve):
+            old = sys.argv
+            sys.argv = ["root-justice"] + argv
+            try:
+                cli.main()
+            finally:
+                sys.argv = old
+        return captured["args"]
+
+    def test_flag_is_off_by_default(self) -> None:
+        self.assertFalse(self._serve_args(["serve"]).statute_notice)
+
+    def test_flag_parses(self) -> None:
+        self.assertTrue(self._serve_args(["serve", "--statute-notice"]).statute_notice)
+
+    def test_run_serve_threads_the_flag_into_the_engine(self) -> None:
+        args = self._serve_args(["serve", "--statute-notice"])
+        with mock.patch.object(cli, "ShieldEngine") as engine:
+            with mock.patch.object(
+                cli, "ThreadingHTTPServer", side_effect=RuntimeError("stop here")
+            ):
+                with self.assertRaises(RuntimeError):
+                    cli._run_serve(args)
+        self.assertTrue(engine.call_args.kwargs["statute_notice"])
+
+    def test_run_serve_defaults_the_engine_flag_to_off(self) -> None:
+        args = self._serve_args(["serve"])
+        with mock.patch.object(cli, "ShieldEngine") as engine:
+            with mock.patch.object(
+                cli, "ThreadingHTTPServer", side_effect=RuntimeError("stop here")
+            ):
+                with self.assertRaises(RuntimeError):
+                    cli._run_serve(args)
+        self.assertFalse(engine.call_args.kwargs["statute_notice"])
+
+    def test_server_serve_forwards_the_flag(self) -> None:
+        with mock.patch.object(server_mod, "ShieldEngine") as engine:
+            with mock.patch.object(
+                server_mod, "ThreadingHTTPServer", side_effect=RuntimeError("stop here")
+            ):
+                with self.assertRaises(RuntimeError):
+                    server_mod.serve(statute_notice=True)
+        self.assertTrue(engine.call_args.kwargs["statute_notice"])
+
+    def test_server_serve_exposes_a_keyword_only_default_off_flag(self) -> None:
+        params = inspect.signature(server_mod.serve).parameters
+        self.assertIn("statute_notice", params)
+        self.assertEqual(
+            params["statute_notice"].kind, inspect.Parameter.KEYWORD_ONLY
+        )
+        self.assertIs(params["statute_notice"].default, False)
 
 
 if __name__ == "__main__":

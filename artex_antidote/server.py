@@ -632,6 +632,7 @@ def serve(
     alerter: Optional[Alerter] = None,
     tls_cert: Optional[str] = None,
     tls_key: Optional[str] = None,
+    statute_notice: bool = False,
 ) -> None:
     engine = ShieldEngine(
         evidence_path=evidence_path,
@@ -642,6 +643,7 @@ def serve(
         intel=intel,
         upstream=upstream,
         alerter=alerter,
+        statute_notice=statute_notice,
     )
     httpd = ThreadingHTTPServer((host, port), make_handler(engine))
 
