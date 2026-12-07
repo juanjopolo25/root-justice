@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import signing
+from ._netutil import valid_ip
 
 _STIX_ID_RE = re.compile(r"^[a-z0-9-]+--[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -47,6 +48,11 @@ def validate_stix_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
                 ipaddress.IPv4Address(obj.get("value", ""))
             except (ipaddress.AddressValueError, ValueError):
                 errors.append(f"{where}: ipv4-addr.value is not a valid IPv4 address")
+        elif otype == "ipv6-addr":
+            try:
+                ipaddress.IPv6Address(obj.get("value", ""))
+            except (ipaddress.AddressValueError, ValueError):
+                errors.append(f"{where}: ipv6-addr.value is not a valid IPv6 address")
         elif otype == "indicator":
             for req in ("pattern", "pattern_type", "valid_from", "created", "modified"):
                 if not obj.get(req):
@@ -84,12 +90,20 @@ def build_stix_bundle(evidence_records: List[Dict[str, Any]], incident_title: st
             continue
         seen_ips.add(ip)
 
-        ip_obj_id = f"ipv4-addr--{uuid.uuid5(uuid.NAMESPACE_DNS, ip)}"
+        # A STIX 2.1 IP address SCO is typed: an IPv6 origin emitted as
+        # ``ipv4-addr`` produced a bundle its own validator rejected (issue
+        # #10). A value that does not parse keeps the previous shape rather
+        # than dropping the record, so a report never loses an entry silently.
+        addr = valid_ip(ip)
+        ip_kind = (
+            "ipv6-addr" if isinstance(addr, ipaddress.IPv6Address) else "ipv4-addr"
+        )
+        ip_obj_id = f"{ip_kind}--{uuid.uuid5(uuid.NAMESPACE_DNS, ip)}"
         ind_obj_id = f"indicator--{uuid.uuid5(uuid.NAMESPACE_URL, f'{incident_title}:{ip}')}"
 
         objects.append(
             {
-                "type": "ipv4-addr",
+                "type": ip_kind,
                 "spec_version": "2.1",
                 "id": ip_obj_id,
                 "value": ip,
@@ -107,7 +121,7 @@ def build_stix_bundle(evidence_records: List[Dict[str, Any]], incident_title: st
                     f"Automated scanning/probing observed from {ip} "
                     f"(UA: {rec.get('user_agent', 'unknown')}, reasons: {rec.get('reasons', [])})."
                 ),
-                "pattern": f"[ipv4-addr:value = '{ip}']",
+                "pattern": f"[{ip_kind}:value = '{ip}']",
                 "pattern_type": "stix",
                 "pattern_version": "2.1",
                 "valid_from": rec.get("timestamp_utc") or now_iso,
