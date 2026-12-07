@@ -28,6 +28,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from artex_antidote import server as server_mod
+from artex_antidote._netutil import valid_ip
 from artex_antidote.health import engine_stats, health_payload
 from artex_antidote.server import (
     ShieldEngine,
@@ -208,6 +209,39 @@ class LoopbackHelperTests(unittest.TestCase):
             self.assertTrue(_is_loopback(host), host)
         for host in ("203.0.113.45", "10.0.0.1", "8.8.8.8", "not-an-ip"):
             self.assertFalse(_is_loopback(host), host)
+
+    def test_is_loopback_edge_cases(self) -> None:
+        # The whole 127/8 block is loopback, not just 127.0.0.1.
+        for host in ("127.0.0.2", "127.255.255.254"):
+            self.assertTrue(_is_loopback(host), host)
+        # A hostname match is exact and case-sensitive, as before.
+        self.assertFalse(_is_loopback("LOCALHOST"))
+        self.assertFalse(_is_loopback("localhost."))
+        # Not loopback, and not mistaken for it.
+        for host in ("::2", "0.0.0.0", "128.0.0.1", ""):
+            self.assertFalse(_is_loopback(host), host)
+
+    def test_is_loopback_does_not_strip_whitespace(self) -> None:
+        # ``valid_ip`` documents that it does not strip, and the previous
+        # ``ipaddress`` call did not either, so padded input stays invalid.
+        self.assertFalse(_is_loopback(" 127.0.0.1"))
+        self.assertFalse(_is_loopback("127.0.0.1 "))
+
+    def test_is_loopback_agrees_with_the_canonical_parser(self) -> None:
+        # The delegation is the point of the migration: every answer must match
+        # what ``_netutil.valid_ip`` says, with the localhost alias kept.
+        for host in (
+            "127.0.0.1",
+            "127.0.0.2",
+            "::1",
+            "::ffff:127.0.0.1",
+            "localhost",
+            "203.0.113.45",
+            "not-an-ip",
+        ):
+            addr = valid_ip(host)
+            expected = (host == "localhost") if addr is None else addr.is_loopback
+            self.assertEqual(_is_loopback(host), expected, host)
 
 
 class _FakeInfraHandler:

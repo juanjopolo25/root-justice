@@ -36,7 +36,6 @@ Integrated request-path features (all optional, backward-compatible defaults):
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import signal
 import ssl
@@ -49,6 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import tarpit as tarpit_mod
 from . import tlsconf
+from ._netutil import valid_ip
 from .attribution import reverse_engineer_request
 from .dashboard import Alerter, build_stats, render_dashboard
 from .decoy import decoy_headers, decoy_response, is_decoy_path
@@ -417,11 +417,14 @@ def _is_loopback(host: str) -> bool:
 
     Used to gate the operator dashboard to on-box callers only. Parsing is
     best-effort; a hostname such as ``localhost`` is accepted explicitly.
+    ``valid_ip`` is the canonical parser (issue #2); it maps a bad address to
+    ``None`` and, like the ``ipaddress`` call it replaced, does not strip
+    whitespace, so callers see the same answer they always did.
     """
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
+    addr = valid_ip(host)
+    if addr is None:
         return host in ("localhost",)
+    return addr.is_loopback
 
 
 def make_handler(
